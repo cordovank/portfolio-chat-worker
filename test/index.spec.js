@@ -1,5 +1,6 @@
 import { SELF } from 'cloudflare:test';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import worker from '../src';
 
 // These cover request handling that runs before the Worker reads KV or calls
 // a model, so they need no network and no API keys.
@@ -46,5 +47,58 @@ describe('portfolio chat worker', () => {
 		const res = await post({ message: 'hi', provider: 'nope' });
 		expect(res.status).toBe(400);
 		expect(await res.json()).toEqual({ error: 'Unsupported provider: nope' });
+	});
+});
+
+// Calls the worker directly with a fake KV and a mocked fetch, to check which
+// URL and key each provider sends without reaching a real model.
+describe('ollama providers', () => {
+	const kv = {
+		get: async (key) => (key === 'identity' ? [{ id: 'me', section: 'about', body: 'A developer.' }] : []),
+	};
+	const baseEnv = { PORTFOLIO_KV: kv, OLLAMA_MODEL: 'test-model' };
+
+	afterEach(() => vi.restoreAllMocks());
+
+	function mockModel() {
+		return vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+			new Response(JSON.stringify({ choices: [{ message: { content: 'hello' } }] }), { status: 200 }),
+		);
+	}
+
+	function ask(provider, env) {
+		const request = new Request(URL, {
+			method: 'POST',
+			body: JSON.stringify({ message: 'hi', provider }),
+		});
+		return worker.fetch(request, env);
+	}
+
+	it('ollamalocal calls localhost and falls back to a placeholder key', async () => {
+		const fetchSpy = mockModel();
+		const res = await ask('ollamalocal', baseEnv);
+		expect(res.status).toBe(200);
+		expect((await res.json()).answer).toBe('hello');
+		const [url, init] = fetchSpy.mock.calls[0];
+		expect(url).toBe('http://localhost:11434/v1/chat/completions');
+		expect(init.headers.Authorization).toBe('Bearer ollama');
+		expect(JSON.parse(init.body).model).toBe('test-model');
+	});
+
+	it('ollamacloud calls ollama.com with the cloud key', async () => {
+		const fetchSpy = mockModel();
+		const res = await ask('ollamacloud', { ...baseEnv, OLLAMA_API_KEY_CLOUD: 'cloud-key' });
+		expect(res.status).toBe(200);
+		const [url, init] = fetchSpy.mock.calls[0];
+		expect(url).toBe('https://ollama.com/v1/chat/completions');
+		expect(init.headers.Authorization).toBe('Bearer cloud-key');
+	});
+
+	it('ollamacloud fails clearly without the cloud key', async () => {
+		const fetchSpy = mockModel();
+		const res = await ask('ollamacloud', baseEnv);
+		expect(res.status).toBe(500);
+		expect((await res.json()).details).toBe('OLLAMA_API_KEY_CLOUD is not configured');
+		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 });

@@ -392,58 +392,27 @@ function getProviderRegistry(env) {
       },
     },
 
+    // Local Ollama ignores the key, but its OpenAI-compatible API expects one.
     ollamalocal: {
       model: env.OLLAMA_MODEL,
       maxTokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
-      call: async ({ systemPrompt, messages }) => {
-        const response = await fetch("http://localhost:11434/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${env.OLLAMA_API_KEY} || "ollama"`,
-          },
-          body: JSON.stringify({
-            model: requireEnv(env, "OLLAMA_MODEL"),
-            max_tokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
-            messages: [{ role: "system", content: systemPrompt }, ...messages],
-          }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(`OpenAI error ${response.status}: ${JSON.stringify(data)}`);
-        }
-
-        return data.choices?.[0]?.message?.content ?? "No response.";
-      },
+      call: (args) =>
+        callOllama(env, {
+          url: "http://localhost:11434/v1/chat/completions",
+          apiKey: env.OLLAMA_API_KEY || "ollama",
+          ...args,
+        }),
     },
 
     ollamacloud: {
       model: env.OLLAMA_MODEL,
       maxTokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
-      call: async ({ systemPrompt, messages }) => {
-        const response = await fetch("http://localhost:11434/v1", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${env.OLLAMA_API_KEY}`,
-          },
-          body: JSON.stringify({
-            model: requireEnv(env, "OLLAMA_MODEL"),
-            max_tokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
-            messages: [{ role: "system", content: systemPrompt }, ...messages],
-          }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(`OpenAI error ${response.status}: ${JSON.stringify(data)}`);
-        }
-
-        return data.choices?.[0]?.message?.content ?? "No response.";
-      },
+      call: (args) =>
+        callOllama(env, {
+          url: "https://ollama.com/v1/chat/completions",
+          apiKey: requireEnv(env, "OLLAMA_API_KEY_CLOUD"),
+          ...args,
+        }),
     },
 
     anthropic: {
@@ -480,6 +449,29 @@ function getProviderRegistry(env) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+async function callOllama(env, { url, apiKey, systemPrompt, messages }) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: requireEnv(env, "OLLAMA_MODEL"),
+      max_tokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
+      messages: [{ role: "system", content: systemPrompt }, ...messages],
+    }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(`Ollama error ${response.status}: ${JSON.stringify(data)}`);
+  }
+
+  return data.choices?.[0]?.message?.content ?? "No response.";
+}
 
 // Model names have no hard-coded defaults, because providers retire models.
 // Production values come from GitHub repo variables (see

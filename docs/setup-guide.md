@@ -33,8 +33,10 @@ Live endpoint: `https://portfolio-chat-worker.cordovan-edu.workers.dev`
 - `message` is required and trimmed to 2,000 characters.
 - `history` is optional. Only the last 6 messages are kept.
 - `provider` is optional and defaults to `openai`. The other values are
-  `anthropic`, `ollamalocal` and `ollamacloud`. The Ollama providers reach
-  `localhost:11434`, so they work only under `wrangler dev`.
+  `anthropic`, `ollamalocal` and `ollamacloud`. `ollamalocal` reaches
+  `localhost:11434`, so it works only under `wrangler dev`. `ollamacloud` calls
+  `ollama.com` and works wherever `OLLAMA_API_KEY_CLOUD` is set. Both use
+  `OLLAMA_MODEL`, and local and cloud model names differ.
 
 ### Response
 
@@ -82,7 +84,8 @@ npx wrangler kv key put --binding PORTFOLIO_KV --remote chunks "$(cat chunks.jso
 | --- | --- | --- | --- |
 | `OPENAI_API_KEY` | secret | GitHub repo secret, copied to the Worker on each deploy | OpenAI key |
 | `ANTHROPIC_API_KEY` | secret | `wrangler secret put` | Needed only for the `anthropic` provider |
-| `OLLAMA_API_KEY` | secret | `.dev.vars` | Local Ollama only |
+| `OLLAMA_API_KEY` | secret | `.dev.vars` (optional) | `ollamalocal`. Local Ollama ignores it |
+| `OLLAMA_API_KEY_CLOUD` | secret | `.dev.vars` | `ollamacloud` (an ollama.com API key) |
 | `OPENAI_MODEL` | var | GitHub repo variable (required) | OpenAI model name |
 | `OPENAI_REASONING_EFFORT` | var | GitHub repo variable (optional) | For example `low` |
 | `ANTHROPIC_MODEL`, `OLLAMA_MODEL` | var | GitHub repo variable (optional) | Model names for the other providers |
