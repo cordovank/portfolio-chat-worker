@@ -20,14 +20,18 @@
 	 * https://developers.cloudflare.com/workers/configuration/secrets/
 	 */
 	// "vars": {  "MY_VARIABLE": "production_value" }
+	// Model names (OPENAI_MODEL, OPENAI_REASONING_EFFORT, ANTHROPIC_MODEL,
+	// OLLAMA_MODEL) are not set here. They are GitHub repo variables, passed
+	// in by .github/workflows/deploy.yml with --var, so a retired model can be
+	// replaced without a code change. Local dev reads them from .dev.vars.
 	"vars": {
-		"OPENAI_MODEL": "gpt-5-nano",
-		"OPENAI_MAX_TOKENS": "300",
-		"OLLAMA_MODEL": "gpt-oss",
+		"OPENAI_MAX_TOKENS": "500",
 		"OLLAMA_MAX_TOKENS": "300",
-		"ANTHROPIC_MODEL": "claude-haiku-4-5",
 		"ANTHROPIC_MAX_TOKENS": "300"
-  	},
+	},
+	// Keep vars that are on the deployed Worker but not in this file, so a
+	// manual `wrangler deploy` does not wipe the models set by GitHub Actions.
+	"keep_vars": true,
 	  /**
 	   * Bindings
 	   * Bindings allow your Worker to interact with resources on the Cloudflare Developer Platform, including

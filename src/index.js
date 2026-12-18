@@ -360,7 +360,7 @@ function toSourceDescriptor(chunk) {
 function getProviderRegistry(env) {
   return {
     openai: {
-      model: env.OPENAI_MODEL || "gpt-5-nano",
+      model: env.OPENAI_MODEL,
       maxTokens: parsePositiveInt(env.OPENAI_MAX_TOKENS, 350),
       call: async ({ systemPrompt, messages }) => {
         const response = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -370,8 +370,12 @@ function getProviderRegistry(env) {
             "Authorization": `Bearer ${env.OPENAI_API_KEY}`,
           },
           body: JSON.stringify({
-            model: env.OPENAI_MODEL || "gpt-5-nano",
-            max_tokens: parsePositiveInt(env.OPENAI_MAX_TOKENS, 350),
+            model: requireEnv(env, "OPENAI_MODEL"),
+            // Current OpenAI models reject max_tokens.
+            max_completion_tokens: parsePositiveInt(env.OPENAI_MAX_TOKENS, 350),
+            // Optional. With a small token budget, reasoning can use up every
+            // token and leave an empty answer, so production sets it to "low".
+            ...(env.OPENAI_REASONING_EFFORT ? { reasoning_effort: env.OPENAI_REASONING_EFFORT } : {}),
             messages: [{ role: "system", content: systemPrompt }, ...messages],
           }),
         });
@@ -387,7 +391,7 @@ function getProviderRegistry(env) {
     },
 
     ollamalocal: {
-      model: env.OLLAMA_MODEL || "gpt-oss",
+      model: env.OLLAMA_MODEL,
       maxTokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
       call: async ({ systemPrompt, messages }) => {
         const response = await fetch("http://localhost:11434/v1/chat/completions", {
@@ -397,7 +401,7 @@ function getProviderRegistry(env) {
             "Authorization": `Bearer ${env.OLLAMA_API_KEY} || "ollama"`,
           },
           body: JSON.stringify({
-            model: env.OLLAMA_MODEL || "gpt-oss",
+            model: requireEnv(env, "OLLAMA_MODEL"),
             max_tokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
             messages: [{ role: "system", content: systemPrompt }, ...messages],
           }),
@@ -414,7 +418,7 @@ function getProviderRegistry(env) {
     },
 
     ollamacloud: {
-      model: "gpt-oss:cloud",
+      model: env.OLLAMA_MODEL,
       maxTokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
       call: async ({ systemPrompt, messages }) => {
         const response = await fetch("http://localhost:11434/v1", {
@@ -424,7 +428,7 @@ function getProviderRegistry(env) {
             "Authorization": `Bearer ${env.OLLAMA_API_KEY}`,
           },
           body: JSON.stringify({
-            model: env.OLLAMA_MODEL || "gpt-oss:cloud",
+            model: requireEnv(env, "OLLAMA_MODEL"),
             max_tokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
             messages: [{ role: "system", content: systemPrompt }, ...messages],
           }),
@@ -441,7 +445,7 @@ function getProviderRegistry(env) {
     },
 
     anthropic: {
-      model: env.ANTHROPIC_MODEL || "claude-haiku-4-5",
+      model: env.ANTHROPIC_MODEL,
       maxTokens: parsePositiveInt(env.ANTHROPIC_MAX_TOKENS, 350),
       call: async ({ systemPrompt, messages }) => {
         const response = await fetch("https://api.anthropic.com/v1/messages", {
@@ -452,7 +456,7 @@ function getProviderRegistry(env) {
             "anthropic-version": "2023-06-01",
           },
           body: JSON.stringify({
-            model: env.ANTHROPIC_MODEL || "claude-haiku-4-5",
+            model: requireEnv(env, "ANTHROPIC_MODEL"),
             max_tokens: parsePositiveInt(env.ANTHROPIC_MAX_TOKENS, 350),
             system: systemPrompt,
             messages,
@@ -474,6 +478,17 @@ function getProviderRegistry(env) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+// Model names have no hard-coded defaults, because providers retire models.
+// Production values come from GitHub repo variables (see
+// .github/workflows/deploy.yml); local dev reads them from .dev.vars.
+function requireEnv(env, name) {
+  const value = typeof env[name] === "string" ? env[name].trim() : "";
+  if (!value) {
+    throw new Error(`${name} is not configured`);
+  }
+  return value;
+}
 
 function parsePositiveInt(value, fallback) {
   const n = Number.parseInt(value, 10);

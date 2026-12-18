@@ -1,0 +1,96 @@
+# Deploys the Worker to Cloudflare.
+#
+# Model names are GitHub repo variables (Settings > Secrets and variables >
+# Actions > Variables), not code, because providers retire models:
+#   OPENAI_MODEL             required, e.g. gpt-6-luna
+#   OPENAI_REASONING_EFFORT  optional, e.g. low
+#   ANTHROPIC_MODEL          optional
+#   OLLAMA_MODEL             optional (Ollama only works against a local worker)
+#
+# To switch models: edit the variable, then Actions > Deploy > Run workflow.
+#
+# Repo secrets: CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template) and
+# CLOUDFLARE_ACCOUNT_ID. Provider API keys stay Worker secrets
+# (`wrangler secret put OPENAI_API_KEY`); they are not passed from here.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "wrangler.jsonc"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  WORKER_URL: https://portfolio-chat-worker.cordovan-edu.workers.dev
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Deploy with model variables
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          OPENAI_REASONING_EFFORT: ${{ vars.OPENAI_REASONING_EFFORT }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
+        run: |
+          if [ -z "$OPENAI_MODEL" ]; then
+            echo "::error::Repo variable OPENAI_MODEL is not set."
+            exit 1
+          fi
+          args=()
+          for name in OPENAI_MODEL OPENAI_REASONING_EFFORT ANTHROPIC_MODEL OLLAMA_MODEL; do
+            value="${!name}"
+            if [ -n "$value" ]; then
+              args+=(--var "$name:$value")
+              echo "$name=$value"
+            fi
+          done
+          npx wrangler deploy "${args[@]}"
+
+      - name: Smoke test the live Worker
+        run: |
+          # One real question through retrieval and the configured model.
+          # Fails the run if the model is retired or the answer comes back empty.
+          for attempt in 1 2 3; do
+            body=$(curl -sS -m 60 -w '\n%{http_code}' -X POST "$WORKER_URL" \
+              -H "Origin: https://cordovank.github.io" \
+              -H "Content-Type: application/json" \
+              --data '{"provider":"openai","message":"What is the JobCompare project?","history":[]}') || true
+            code=$(printf '%s' "$body" | tail -n1)
+            json=$(printf '%s' "$body" | sed '$d')
+            answer=$(printf '%s' "$json" | jq -r '.answer // empty' 2>/dev/null)
+            if [ "$code" = "200" ] && [ -n "$answer" ] && [ "$answer" != "No response." ]; then
+              echo "OK: $(printf '%s' "$answer" | head -c 200)"
+              exit 0
+            fi
+            echo "Attempt $attempt: HTTP $code: $(printf '%s' "$json" | head -c 500)"
+            sleep 10
+          done
+          echo "::error::Smoke test failed. Check the model variables and the Worker logs."
+          exit 1
