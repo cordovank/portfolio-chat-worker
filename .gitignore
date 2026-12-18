@@ -1,24 +1,14 @@
-# Local-only files (not part of the Worker)
-# No trailing slash on INTERNAL so it also matches a symlink.
-INTERNAL
-.claude/
-.remember/
-
-# Secrets (an .example file may be committed)
+# Local secrets for `wrangler dev`
 .dev.vars*
 !.dev.vars.example
 .env*
 !.env.example
 
-# Dependencies
+# Dependencies and build output
 node_modules/
-
-# Tool caches and output
 .wrangler/
 coverage/
 
-# Logs
+# Logs and OS files
 *.log
-
-# OS files
 .DS_Store
