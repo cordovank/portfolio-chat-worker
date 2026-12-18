@@ -1,0 +1,81 @@
+# Weekly check that the configured OpenAI model is not about to be shut down.
+#
+# Reads OPENAI_MODEL (repo variable) and asks OpenAI's models API for its
+# shutdown_date. That endpoint uses no tokens, so this costs nothing.
+# Opens one GitHub issue (not one per week) if the model:
+#   - is gone (404), or
+#   - shuts down within WARN_DAYS.
+# To fix: pick a replacement, update OPENAI_MODEL, run the Deploy workflow.
+#
+# GitHub disables scheduled workflows after 60 days without commits to the
+# repo. If that happens, GitHub emails you; re-enable it from the Actions tab.
+
+name: Model shutdown check
+
+on:
+  schedule:
+    - cron: "17 14 * * 1" # Mondays 14:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  WARN_DAYS: 60
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check shutdown date
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$OPENAI_MODEL" ] || [ -z "$OPENAI_API_KEY" ]; then
+            echo "::error::OPENAI_MODEL variable or OPENAI_API_KEY secret is not set."
+            exit 1
+          fi
+
+          code=$(curl -sS -o model.json -w '%{http_code}' \
+            "https://api.openai.com/v1/models/$OPENAI_MODEL" \
+            -H "Authorization: Bearer $OPENAI_API_KEY")
+
+          problem=""
+          if [ "$code" = "404" ]; then
+            problem="OpenAI no longer lists \`$OPENAI_MODEL\` (HTTP 404). The chat Worker is probably failing now."
+          elif [ "$code" != "200" ]; then
+            echo "::error::OpenAI models API returned HTTP $code: $(head -c 300 model.json)"
+            exit 1
+          else
+            shutdown=$(jq -r '.shutdown_date // empty' model.json)
+            if [ -z "$shutdown" ]; then
+              echo "$OPENAI_MODEL: no shutdown date scheduled."
+            else
+              days=$(( ( $(date -ud "$shutdown" +%s) - $(date -u +%s) ) / 86400 ))
+              echo "$OPENAI_MODEL: shutdown_date $shutdown ($days days away)."
+              if [ "$days" -le "$WARN_DAYS" ]; then
+                problem="OpenAI shuts down \`$OPENAI_MODEL\` on **$shutdown** ($days days from now)."
+              fi
+            fi
+          fi
+
+          [ -z "$problem" ] && exit 0
+
+          title="Model shutdown: $OPENAI_MODEL"
+          if gh issue list --state open --search "in:title \"$title\"" --json number -q '.[0].number' | grep -q .; then
+            echo "Issue already open: $title"
+            exit 0
+          fi
+          gh issue create --title "$title" --body "$problem
+
+          To switch models:
+          1. Pick a replacement and check its shutdown date: \`GET https://api.openai.com/v1/models/<id>\`.
+          2. Settings > Secrets and variables > Actions > Variables: update \`OPENAI_MODEL\`.
+          3. Actions > Deploy > Run workflow. Its smoke test confirms the new model answers.
+
+          Opened by the weekly Model shutdown check."
