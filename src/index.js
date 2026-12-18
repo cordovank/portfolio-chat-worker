@@ -21,7 +21,9 @@ export default {
       const provider = normalizeProvider(body.provider);
       const message = normalizeUserMessage(body.message);
       const history = normalizeHistory(body.history, 6);
-      const debugMode = body.debug === true || env.DEBUG_PORTFOLIO_CHAT === "true";
+      // Debug output (retrieval ids and scores) is only for local dev: set
+      // DEBUG_PORTFOLIO_CHAT=true in .dev.vars. A request cannot turn it on.
+      const debugMode = env.DEBUG_PORTFOLIO_CHAT === "true";
 
       if (!message) {
         return json({ error: "Missing or invalid message" }, 400, ALLOWED_ORIGIN);
