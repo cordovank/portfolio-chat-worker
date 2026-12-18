@@ -89,6 +89,7 @@ npx wrangler kv key put --binding PORTFOLIO_KV --remote chunks "$(cat chunks.jso
 | `OPENAI_MODEL` | var | GitHub repo variable (required) | OpenAI model name |
 | `OPENAI_REASONING_EFFORT` | var | GitHub repo variable (optional) | For example `low` |
 | `ANTHROPIC_MODEL`, `OLLAMA_MODEL` | var | GitHub repo variable (optional) | Model names for the other providers |
+| `OLLAMA_REASONING_EFFORT` | var | `.dev.vars` (optional) | Defaults to `none`, so thinking models answer within the token limit |
 | `*_MAX_TOKENS` | var | `wrangler.jsonc` | Output limit for each provider |
 | `RETRIEVAL_TOP_K` | var | optional | Number of chunks retrieved (default 4) |
 | `DEBUG_PORTFOLIO_CHAT` | var | `.dev.vars` only | Adds `debug` to responses |

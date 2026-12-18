@@ -460,6 +460,10 @@ async function callOllama(env, { url, apiKey, systemPrompt, messages }) {
     body: JSON.stringify({
       model: requireEnv(env, "OLLAMA_MODEL"),
       max_tokens: parsePositiveInt(env.OLLAMA_MAX_TOKENS, 350),
+      // Thinking models (gemma4, qwen3, gpt-oss) otherwise spend the whole
+      // token budget reasoning and return an empty answer. Set
+      // OLLAMA_REASONING_EFFORT (low, medium, high) to turn thinking back on.
+      reasoning_effort: env.OLLAMA_REASONING_EFFORT || "none",
       messages: [{ role: "system", content: systemPrompt }, ...messages],
     }),
   });

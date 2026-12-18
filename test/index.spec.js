@@ -83,6 +83,7 @@ describe('ollama providers', () => {
 		expect(url).toBe('http://localhost:11434/v1/chat/completions');
 		expect(init.headers.Authorization).toBe('Bearer ollama');
 		expect(JSON.parse(init.body).model).toBe('test-model');
+		expect(JSON.parse(init.body).reasoning_effort).toBe('none');
 	});
 
 	it('ollamacloud calls ollama.com with the cloud key', async () => {
